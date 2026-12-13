@@ -135,10 +135,47 @@
   input[type=range]:focus-visible { outline: 2px solid var(--blue); outline-offset: 6px; }
   @media (max-width: 640px) { .size { display: none; } .hint { font-size: 14px; } }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+  .collab-panel { position:fixed; top:18px; left:18px; z-index:20; width:min(310px,calc(100vw - 36px));
+    padding:14px; border:1px solid var(--panel-edge); border-radius:15px; background:rgba(28,28,32,.96);
+    box-shadow:0 18px 50px rgba(0,0,0,.45); backdrop-filter:blur(18px); }
+  .collab-toggle { position:fixed; top:18px; left:18px; z-index:19; border:1px solid var(--panel-edge);
+    border-radius:12px; padding:10px 13px; color:var(--text); background:rgba(28,28,32,.92); cursor:pointer; }
+  .collab-panel[hidden] { display:none; }
+  .collab-panel h3 { margin:0 0 10px; font-size:14px; }
+  .collab-panel p { margin:8px 0; color:var(--muted); font-size:12px; line-height:1.45; }
+  .collab-panel input { width:100%; padding:9px; border-radius:8px; border:1px solid var(--panel-edge); background:#202026; color:var(--text); }
+  .collab-actions { display:flex; gap:7px; margin-top:8px; }
+  .collab-actions button { flex:1; padding:9px; border:1px solid var(--panel-edge); border-radius:8px; color:var(--text); background:rgba(255,255,255,.08); cursor:pointer; }
+  .collab-actions button.primary { background:rgba(77,166,255,.22); border-color:rgba(77,166,255,.5); }
+  #collabStatus { font-size:12px; color:var(--muted); }
+  #roomCodeDisplay { font:600 17px ui-monospace,monospace; letter-spacing:2px; color:var(--text); }
+  .remote-cursor { position:fixed; z-index:8; pointer-events:none; transform:translate(-2px,-2px); }
+  .remote-cursor i { display:block; width:10px; height:10px; border-radius:50%; border:2px solid #fff; box-shadow:0 0 0 2px var(--cursor-color); background:var(--cursor-color); }
+  .remote-cursor span { display:block; margin:4px 0 0 8px; padding:3px 6px; border-radius:5px; color:#111; background:var(--cursor-color); font:11px Arial,sans-serif; white-space:nowrap; }
+  @media(max-width:640px){.collab-panel{top:60px;left:10px}.collab-toggle{top:10px;left:10px}}
 </style>
 </head>
 <body>
   <div class="grid"></div>
+  <button class="collab-toggle" id="collabToggle" type="button">Collaborate</button>
+  <section class="collab-panel" id="collabPanel" hidden aria-label="Live collaboration">
+    <h3>Live collaboration</h3>
+    <div id="collabSetup">
+      <input id="collabName" maxlength="24" placeholder="Your display name" aria-label="Your display name">
+      <div class="collab-actions"><button class="primary" id="createRoom" type="button">Create room</button></div>
+      <p>Or join an existing room with its code.</p>
+      <input id="joinCode" maxlength="16" placeholder="ROOM CODE" aria-label="Room code">
+      <div class="collab-actions"><button id="joinRoom" type="button">Join room</button></div>
+    </div>
+    <div id="collabActive" hidden>
+      <div id="roomCodeDisplay"></div>
+      <p id="participantCount">Connecting…</p>
+      <div class="collab-actions"><button id="copyRoom" type="button">Copy code</button><button id="leaveRoom" type="button">Leave room</button></div>
+    </div>
+    <p id="collabStatus" role="status" aria-live="polite">Not connected</p>
+    <p>Anyone with the room code can join and edit the shared boards.</p>
+  </section>
   <canvas id="pad" tabindex="0" aria-label="Drawing board. Paste copied images or text with Command-V or Control-V."></canvas>
   <div class="cursor" id="cursor"></div>
   <div class="hint" id="hint">Draw anywhere · H for highlighter · ⌘V / Ctrl+V to paste</div>
@@ -156,7 +193,7 @@
 
   <div class="bar" role="toolbar" aria-label="Drawing tools">
     <button class="tool" data-color="white" aria-pressed="true" title="White pen (w)" style="--c: var(--white)">
-      <span class="swatch" style="--c: var(--white)"></span><span class="label">White <kbd>w</kbd></span>
+            <span class="swatch" style="--c: var(--white)"></span><span class="label">White <kbd>w</kbd></span>
     </button>
     <button class="tool" data-color="red" aria-pressed="false" title="Red pen (r)">
       <span class="swatch" style="--c: var(--red)"></span><span class="label">Red <kbd>r</kbd></span>
@@ -220,6 +257,7 @@
     </div>
   </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 (function () {
   const COLORS = { white: '#f7f7f2', red: '#ff4d5e', blue: '#4da6ff' };
@@ -267,6 +305,158 @@
   let lastPointer = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
   let pasteNoticeTimer = null;
   let dpr = 1;
+
+  // Browser-safe Supabase project configuration. Keep database access behind the RPCs/RLS.
+  const SUPABASE_URL = 'https://vpnwvjijmmsnzuvkujmk.supabase.co';
+  const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_-vRz74nIRMUex8QDyrpgQA_88fU8NW1';
+  const supabaseClient = window.supabase?.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+  let roomChannel = null, roomCode = null, clientId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
+  let lastRemoteEventId = 0, loadingRoom = false, queuedRoomEvents = [], remoteCursors = new Map(), cursorSendAt = 0;
+  const collabPanel = document.getElementById('collabPanel');
+  const collabToggle = document.getElementById('collabToggle');
+  const collabStatus = document.getElementById('collabStatus');
+  const collabSetup = document.getElementById('collabSetup');
+  const collabActive = document.getElementById('collabActive');
+  const collabName = document.getElementById('collabName');
+  const joinCodeInput = document.getElementById('joinCode');
+  const roomCodeDisplay = document.getElementById('roomCodeDisplay');
+  const participantCount = document.getElementById('participantCount');
+  const remoteCursorLayer = document.createElement('div');
+  remoteCursorLayer.id = 'remoteCursorLayer'; document.body.appendChild(remoteCursorLayer);
+
+  function setCollabStatus(message) { collabStatus.textContent = message; }
+  function safeAction(action) {
+    const copy = { ...action };
+    delete copy.image;
+    if (copy.kind === 'image') {
+      if (!copy.imageData) throw new Error('This image cannot be shared because its image data is missing.');
+      // Keep image events comfortably below the database's 1 MB JSON payload limit.
+      if (copy.image && copy.image.complete && copy.image.naturalWidth && copy.imageData.length > 500000) {
+        const scale = Math.min(1, 1100 / copy.image.naturalWidth, 900 / copy.image.naturalHeight);
+        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(copy.image.naturalWidth * scale));
+        c.height = Math.max(1, Math.round(copy.image.naturalHeight * scale));
+        c.getContext('2d').drawImage(copy.image, 0, 0, c.width, c.height);
+        let quality = 0.72, data = c.toDataURL('image/jpeg', quality);
+        while (data.length > 850000 && quality > 0.35) { quality -= 0.08; data = c.toDataURL('image/jpeg', quality); }
+        if (data.length > 900000) throw new Error('This image is too large to share. Try a smaller image.');
+        copy.imageData = data;
+      }
+    }
+    return copy;
+  }
+  async function publishCollabEvent(type, payload = {}, board = boardIndex) {
+    if (!roomCode || !roomChannel) return;
+    try {
+      const { data, error } = await supabaseClient.rpc('sketchpad_append_event', {
+        p_room_code: roomCode, p_event_type: type, p_board_index: board, p_payload: payload
+      });
+      if (error) throw error;
+      const event = { id: Number(data), event_type: type, board_index: board, payload, sender: clientId };
+      lastRemoteEventId = Math.max(lastRemoteEventId, event.id || 0);
+      const result = await roomChannel.send({ type: 'broadcast', event: 'board_event', payload: event });
+      if (result !== 'ok') console.warn('Collaboration broadcast status:', result);
+    } catch (error) { setCollabStatus('Sync error: ' + (error.message || 'Could not save change')); }
+  }
+  function hydrateAction(action) {
+    if (action && action.kind === 'image' && action.imageData) {
+      const img = new Image(); img.onload = () => redraw(); img.src = action.imageData; action.image = img;
+    }
+    return action;
+  }
+  function applyRemoteEvent(event) {
+    const id = Number(event.id || 0);
+    if (id && id <= lastRemoteEventId) return;
+    const index = Number(event.board_index || 0), payload = event.payload || {};
+    while (boards.length <= index) boards.push([]);
+    const target = boards[index];
+    switch (event.event_type) {
+      case 'add_action': target.push(hydrateAction(payload.action)); break;
+      case 'undo': target.pop(); break;
+      case 'clear': target.push({ clear: true, id: payload.id }); break;
+      case 'new_board': boards.splice(Math.min(index + 1, boards.length), 0, []); if (boardIndex > index) boardIndex++; break;
+      case 'update_action': {
+        const old = target.find(a => a && a.id === payload.action?.id);
+        if (old) Object.assign(old, hydrateAction(payload.action));
+        break;
+      }
+      case 'delete_action': {
+        const at = target.findIndex(a => a && a.id === payload.action_id); if (at >= 0) target.splice(at, 1);
+        break;
+      }
+    }
+    if (id) lastRemoteEventId = Math.max(lastRemoteEventId, id);
+    if (boardIndex >= boards.length) boardIndex = boards.length - 1;
+    strokes = boards[boardIndex];
+        syncTextControls(); redraw();
+  }
+  function renderPresence() {
+    if (!roomChannel) return;
+    const state = roomChannel.presenceState();
+    const people = Object.values(state).flat().filter(p => p.id !== clientId);
+    participantCount.textContent = `${people.length + 1} participant${people.length ? 's' : ''} connected`;
+    remoteCursors.clear();
+    Object.values(state).flat().forEach(p => { if (p.id !== clientId && Number.isFinite(p.x) && Number.isFinite(p.y)) remoteCursors.set(p.id, p); });
+    remoteCursorLayer.innerHTML = '';
+    remoteCursors.forEach(p => {
+      const node = document.createElement('div'); node.className = 'remote-cursor';
+      node.style.left = p.x + 'px'; node.style.top = p.y + 'px'; node.style.setProperty('--cursor-color', p.color || '#4da6ff');
+      const dot = document.createElement('i'), name = document.createElement('span'); name.textContent = p.name || 'Guest';
+      node.append(dot, name); remoteCursorLayer.appendChild(node);
+    });
+  }
+  async function connectToRoom(code) {
+    if (!supabaseClient) throw new Error('Supabase did not load. Check your internet connection and refresh.');
+    if (roomChannel) { await supabaseClient.removeChannel(roomChannel); roomChannel = null; }
+    roomCode = String(code).trim().toUpperCase(); loadingRoom = true; queuedRoomEvents = []; lastRemoteEventId = 0;
+    roomChannel = supabaseClient.channel('sketchpad-' + roomCode, { config: { broadcast: { self: false }, presence: { key: clientId } } });
+    roomChannel.on('broadcast', { event: 'board_event' }, ({ payload }) => {
+      if (loadingRoom) queuedRoomEvents.push(payload); else applyRemoteEvent(payload);
+    });
+    roomChannel.on('presence', { event: 'sync' }, renderPresence);
+    roomChannel.on('presence', { event: 'join' }, renderPresence);
+    roomChannel.on('presence', { event: 'leave' }, renderPresence);
+    await new Promise((resolve, reject) => {
+      roomChannel.subscribe(status => {
+        if (status === 'SUBSCRIBED') resolve();
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') reject(new Error('Could not connect to the collaboration channel (' + status + ').'));
+      });
+    });
+    const { data, error } = await supabaseClient.rpc('sketchpad_get_events', { p_room_code: roomCode });
+    if (error) throw error;
+    boards = [[]]; boardIndex = 0; strokes = boards[0]; selectedText = null;
+    (data || []).forEach(ev => applyRemoteEvent(ev));
+    const fetchedMax = lastRemoteEventId;
+    loadingRoom = false;
+    queuedRoomEvents.sort((a,b) => Number(a.id)-Number(b.id)).forEach(ev => { if (Number(ev.id || 0) > fetchedMax) applyRemoteEvent(ev); });
+    queuedRoomEvents = [];
+    await roomChannel.track({ id: clientId, name: (collabName.value.trim() || 'Guest').slice(0,24), color: '#4da6ff', x: -1, y: -1 });
+    collabSetup.hidden = true; collabActive.hidden = false; roomCodeDisplay.textContent = roomCode;
+    setCollabStatus('Connected and syncing'); renderPresence(); redraw();
+  }
+  async function leaveCollabRoom() {
+    if (roomChannel) await supabaseClient.removeChannel(roomChannel);
+    roomChannel = null; roomCode = null; remoteCursorLayer.innerHTML = ''; remoteCursors.clear();
+    collabSetup.hidden = false; collabActive.hidden = true; setCollabStatus('Not connected');
+  }
+  collabToggle.addEventListener('click', () => { collabPanel.hidden = !collabPanel.hidden; });
+  document.getElementById('createRoom').addEventListener('click', async () => {
+    try { setCollabStatus('Creating room…'); const { data, error } = await supabaseClient.rpc('sketchpad_create_room'); if (error) throw error; await connectToRoom(data); }
+    catch (e) { setCollabStatus(e.message || 'Could not create room'); }
+  });
+  document.getElementById('joinRoom').addEventListener('click', async () => {
+    try { if (!joinCodeInput.value.trim()) throw new Error('Enter a room code first.'); setCollabStatus('Joining room…'); await connectToRoom(joinCodeInput.value); }
+    catch (e) { setCollabStatus(e.message || 'Could not join room'); }
+  });
+  document.getElementById('copyRoom').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(roomCode); setCollabStatus('Room code copied'); }
+    catch { setCollabStatus('Room code: ' + roomCode); }
+  });
+  document.getElementById('leaveRoom').addEventListener('click', leaveCollabRoom);
+  canvas.addEventListener('pointermove', () => {
+    if (!roomChannel) return;
+    const now = Date.now(); if (now - cursorSendAt < 70) return; cursorSendAt = now;
+    roomChannel.track({ id: clientId, name: (collabName.value.trim() || 'Guest').slice(0,24), color: '#4da6ff', x: lastPointer.x, y: lastPointer.y });
+  });
 
   /* ---------- canvas sizing ---------- */
   function resize() {
@@ -387,14 +577,16 @@
     textSizeValue.textContent = `${textSize.value} px`;
   }
 
+  let textSyncTimer = null;
   function applyTextSettings() {
     if (!selectedText || !strokes.includes(selectedText)) return;
     selectedText.text = textContent.value;
     selectedText.fontFamily = textFont.value;
-    selectedText.color = textColor.value;
+        selectedText.color = textColor.value;
     selectedText.fontSize = Number(textSize.value);
     textSizeValue.textContent = `${textSize.value} px`;
     redraw();
+    if (selectedText.id && roomCode) { clearTimeout(textSyncTimer); const changed = selectedText; textSyncTimer = setTimeout(() => publishCollabEvent('update_action', { action: safeAction(changed) }), 220); }
   }
 
   function drawAction(action) {
@@ -498,10 +690,12 @@
   });
 
   function endStroke(e) {
-    if (draggingText) { draggingText = null; redraw(); return; }
+    if (draggingText) { const moved = draggingText; draggingText = null; publishCollabEvent('update_action', { action: safeAction(moved) }); redraw(); return; }
     if (!current) return;
+    current.id = current.id || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
     strokes.push(current);
     current = null;
+    publishCollabEvent('add_action', { action: safeAction(strokes[strokes.length - 1]) });
     redraw();
   }
   canvas.addEventListener('pointerup', endStroke);
@@ -557,7 +751,9 @@
           y: Math.max(12, Math.min(point.y - height / 2, window.innerHeight - height - 12)),
           width, height
         };
+        action.id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
         targetBoard.push(action);
+        publishCollabEvent('add_action', { action: safeAction(action) }, boards.indexOf(targetBoard));
         hint.classList.add('gone');
         if (strokes === targetBoard) redraw();
         const targetIndex = boards.indexOf(targetBoard);
@@ -574,13 +770,15 @@
     const cleanText = String(text || '').replace(/\r/g, '').trim();
     if (!cleanText) return false;
     const point = pastePosition();
-    strokes.push({
+    const pastedAction = { id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random(),
       kind: 'text', text: cleanText,
       x: Math.max(20, Math.min(point.x, window.innerWidth - 180)),
       y: Math.max(20, Math.min(point.y, window.innerHeight - 100)),
       maxWidth: Math.min(520, window.innerWidth - 48),
       fontSize: 28, fontFamily: 'Avenir Next, Segoe UI, Arial, sans-serif', color: '#f7f7f2'
-    });
+    };
+        strokes.push(pastedAction);
+    publishCollabEvent('add_action', { action: safeAction(pastedAction) });
     hint.classList.add('gone');
     redraw();
     announcePaste('Text pasted onto Board ' + (boardIndex + 1));
@@ -667,11 +865,13 @@
     if (current) { current = null; redraw(); return; }
     if (!strokes.length) return;
     strokes.pop();
+    publishCollabEvent('undo');
     redraw();
   }
   function clearAll() {
     if (!hasInk()) return;
     strokes.push({ clear: true }); // recorded so undo can bring the drawing back
+    publishCollabEvent('clear', { id: strokes[strokes.length - 1].id || null });
     redraw();
   }
   function changeSize(delta) {
@@ -682,8 +882,10 @@
 
   function finishCurrentStroke() {
     if (!current) return;
+    current.id = current.id || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
     strokes.push(current);
     current = null;
+    publishCollabEvent('add_action', { action: safeAction(strokes[strokes.length - 1]) });
   }
 
   function goToBoard(index) {
@@ -698,6 +900,7 @@
   function createBoard() {
     finishCurrentStroke();
     boards.splice(boardIndex + 1, 0, []);
+    publishCollabEvent('new_board');
     boardIndex += 1;
     strokes = boards[boardIndex];
     selectedText = null; syncTextControls();
@@ -714,10 +917,10 @@
   addTextBtn.addEventListener('click', () => {
     const value = textContent.value.trim();
     if (!value) { textContent.focus(); return; }
-    const action = { kind:'text', text:value, x:Math.max(20, Math.min(lastPointer.x, window.innerWidth - 180)),
+    const action = { id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random(), kind:'text', text:value, x:Math.max(20, Math.min(lastPointer.x, window.innerWidth - 180)),
       y:Math.max(20, Math.min(lastPointer.y, window.innerHeight - 100)), maxWidth:Math.min(520, window.innerWidth - 48),
       fontSize:Number(textSize.value), fontFamily:textFont.value, color:textColor.value };
-    strokes.push(action); selectedText = action; textMode = true; textPanel.classList.add('open');
+    strokes.push(action); publishCollabEvent('add_action', { action: safeAction(action) }); selectedText = action; textMode = true; textPanel.classList.add('open');
     textToolBtn.setAttribute('aria-pressed','true'); syncTextControls(); redraw();
   });
   [textContent, textFont, textColor, textSize].forEach(el => el.addEventListener('input', applyTextSettings));
@@ -725,7 +928,7 @@
   deleteTextBtn.addEventListener('click', () => {
     if (!selectedText) return;
     const index = strokes.indexOf(selectedText);
-    if (index >= 0) strokes.splice(index, 1);
+    if (index >= 0) { strokes.splice(index, 1); if (selectedText.id) publishCollabEvent('delete_action', { action_id: selectedText.id }); }
     selectedText = null; syncTextControls(); redraw();
   });
 
