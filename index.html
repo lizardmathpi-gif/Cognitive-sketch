@@ -596,6 +596,25 @@ function hitImage(x, y) {
     }
   }
   return null;
+  function hitImageHandle(x, y) {
+  if (!selectedImage) return null;
+
+  const image = selectedImage;
+  const handles = [
+    { name: 'nw', x: image.x, y: image.y },
+    { name: 'ne', x: image.x + image.width, y: image.y },
+    { name: 'sw', x: image.x, y: image.y + image.height },
+    { name: 'se', x: image.x + image.width, y: image.y + image.height }
+  ];
+
+  for (const handle of handles) {
+    if (Math.hypot(x - handle.x, y - handle.y) <= 14) {
+      return handle.name;
+    }
+  }
+
+  return null;
+}
 }
   function syncTextControls() {
     const active = selectedText && strokes.includes(selectedText);
