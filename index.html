@@ -581,7 +581,22 @@ if (error) throw error;
     }
     return null;
   }
+function hitImage(x, y) {
+  for (let i = strokes.length - 1; i >= 0; i--) {
+    const action = strokes[i];
+    if (!action || action.kind !== 'image') continue;
 
+    if (
+      x >= action.x &&
+      x <= action.x + action.width &&
+      y >= action.y &&
+      y <= action.y + action.height
+    ) {
+      return action;
+    }
+  }
+  return null;
+}
   function syncTextControls() {
     const active = selectedText && strokes.includes(selectedText);
     deleteTextBtn.disabled = !active;
