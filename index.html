@@ -458,11 +458,7 @@
     catch { setCollabStatus('Room code: ' + roomCode); }
   });
   document.getElementById('leaveRoom').addEventListener('click', leaveCollabRoom);
-  canvas.addEventListener('pointermove', () => {
-    if (!roomChannel) return;
-    const now = Date.now(); if (now - cursorSendAt < 70) return; cursorSendAt = now;
-    roomChannel.track({ id: clientId, name: (collabName.value.trim() || 'Guest').slice(0,24), color: '#4da6ff', x: lastPointer.x, y: lastPointer.y });
-  });
+
 
   /* ---------- canvas sizing ---------- */
   function resize() {
