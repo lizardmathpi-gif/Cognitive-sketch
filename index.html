@@ -347,10 +347,15 @@
   async function publishCollabEvent(type, payload = {}, board = boardIndex) {
     if (!roomCode || !roomChannel) return;
     try {
-      const { data, error } = await supabaseClient.rpc('sketchpad_append_event', {
-        p_room_code: roomCode, p_event_type: type, p_board_index: board, p_payload: payload
-      });
-      if (error) throw error;
+      console.log('Saving collaboration event:', type, roomCode);
+
+const { data, error } = await supabaseClient.rpc('sketchpad_append_event', {
+  p_room_code: roomCode, p_event_type: type, p_board_index: board, p_payload: payload
+});
+
+console.log('Database response:', { data, error });
+
+if (error) throw error;
       const event = { id: Number(data), event_type: type, board_index: board, payload, sender: clientId };
       lastRemoteEventId = Math.max(lastRemoteEventId, event.id || 0);
       const result = await roomChannel.send({ type: 'broadcast', event: 'board_event', payload: event });
