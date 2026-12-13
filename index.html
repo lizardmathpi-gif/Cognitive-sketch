@@ -590,7 +590,6 @@
     selectedText.fontFamily = textFont.value;
     selectedText.color = textColor.value;
     selectedText.fontSize = Number(textSize.value);
-        selectedText.fontSize = Number(textSize.value);
     textSizeValue.textContent = `${textSize.value} px`;
     redraw();
     if (selectedText.id && roomCode) { clearTimeout(textSyncTimer); const changed = selectedText; textSyncTimer = setTimeout(() => publishCollabEvent('update_action', { action: safeAction(changed) }), 220); }
