@@ -729,6 +729,42 @@ function hitImage(x, y) {
     if (e.button !== undefined && e.button > 0) return;
     canvas.setPointerCapture(e.pointerId);
     hint.classList.add('gone');
+    if (selectMode) {
+  const handle = hitImageHandle(e.clientX, e.clientY);
+
+  if (handle) {
+    resizingImage = selectedImage;
+    resizeStart = {
+      handle,
+      pointerX: e.clientX,
+      pointerY: e.clientY,
+      x: selectedImage.x,
+      y: selectedImage.y,
+      width: selectedImage.width,
+      height: selectedImage.height
+    };
+    return;
+  }
+
+  const hit = hitImage(e.clientX, e.clientY);
+  selectedImage = hit;
+
+  if (hit) {
+    resizingImage = hit;
+    resizeStart = {
+      handle: 'move',
+      pointerX: e.clientX,
+      pointerY: e.clientY,
+      x: hit.x,
+      y: hit.y,
+      width: hit.width,
+      height: hit.height
+    };
+  }
+
+  redraw();
+  return;
+}
     if (textMode) {
       const hit = hitText(e.clientX, e.clientY);
       selectedText = hit;
