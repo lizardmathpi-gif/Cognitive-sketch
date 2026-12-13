@@ -788,6 +788,45 @@ function hitImage(x, y) {
   canvas.addEventListener('pointermove', (e) => {
     lastPointer = pos(e);
     moveCursor(e);
+    if (resizingImage && resizeStart) {
+  const dx = e.clientX - resizeStart.pointerX;
+  const dy = e.clientY - resizeStart.pointerY;
+  const s = resizeStart;
+
+  if (s.handle === 'move') {
+    resizingImage.x = s.x + dx;
+    resizingImage.y = s.y + dy;
+  } else {
+    const aspect = s.width / s.height;
+    const horizontalChange = ['ne', 'se'].includes(s.handle) ? dx : -dx;
+    const verticalChange = ['sw', 'se'].includes(s.handle) ? dy : -dy;
+
+    const widthChange = Math.abs(horizontalChange) >= Math.abs(verticalChange * aspect)
+      ? horizontalChange
+      : verticalChange * aspect;
+
+    const newWidth = Math.max(24, s.width + widthChange);
+    const newHeight = newWidth / aspect;
+
+    resizingImage.width = newWidth;
+    resizingImage.height = newHeight;
+
+    if (s.handle.includes('w')) {
+      resizingImage.x = s.x + s.width - newWidth;
+    } else {
+      resizingImage.x = s.x;
+    }
+
+    if (s.handle.includes('n')) {
+      resizingImage.y = s.y + s.height - newHeight;
+    } else {
+      resizingImage.y = s.y;
+    }
+  }
+
+  redraw();
+  return;
+}
     if (draggingText) {
       draggingText.x = Math.max(4, e.clientX - dragOffset.x);
       draggingText.y = Math.max(4, e.clientY - dragOffset.y);
