@@ -844,6 +844,18 @@ function hitImage(x, y) {
   });
 
   function endStroke(e) {
+    if (resizingImage) {
+  const changed = resizingImage;
+  resizingImage = null;
+  resizeStart = null;
+
+  publishCollabEvent('update_action', {
+    action: safeAction(changed)
+  });
+
+  redraw();
+  return;
+}
     if (draggingText) { const moved = draggingText; draggingText = null; publishCollabEvent('update_action', { action: safeAction(moved) }); redraw(); return; }
     if (!current) return;
     current.id = current.id || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
