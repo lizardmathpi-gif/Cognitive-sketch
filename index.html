@@ -193,9 +193,9 @@
 
   <div class="bar" role="toolbar" aria-label="Drawing tools">
     <button class="tool" data-color="white" aria-pressed="true" title="White pen (w)" style="--c: var(--white)">
-            <span class="swatch" style="--c: var(--white)"></span><span class="label">White <kbd>w</kbd></span>
+      <span class="swatch" style="--c: var(--white)"></span><span class="label">White <kbd>w</kbd></span>
     </button>
-    <button class="tool" data-color="red" aria-pressed="false" title="Red pen (r)">
+        <button class="tool" data-color="red" aria-pressed="false" title="Red pen (r)">
       <span class="swatch" style="--c: var(--red)"></span><span class="label">Red <kbd>r</kbd></span>
     </button>
     <button class="tool" data-color="blue" aria-pressed="false" title="Blue pen (b)">
@@ -387,13 +387,14 @@
     if (id) lastRemoteEventId = Math.max(lastRemoteEventId, id);
     if (boardIndex >= boards.length) boardIndex = boards.length - 1;
     strokes = boards[boardIndex];
-        syncTextControls(); redraw();
+    if (selectedText && !strokes.includes(selectedText)) selectedText = null;
+    syncTextControls(); redraw();
   }
   function renderPresence() {
     if (!roomChannel) return;
-    const state = roomChannel.presenceState();
-    const people = Object.values(state).flat().filter(p => p.id !== clientId);
-    participantCount.textContent = `${people.length + 1} participant${people.length ? 's' : ''} connected`;
+        const state = roomChannel.presenceState();
+    const people = Object.values(state).flat();
+    participantCount.textContent = `${people.length} participant${people.length === 1 ? '' : 's'} detected`;
     remoteCursors.clear();
     Object.values(state).flat().forEach(p => { if (p.id !== clientId && Number.isFinite(p.x) && Number.isFinite(p.y)) remoteCursors.set(p.id, p); });
     remoteCursorLayer.innerHTML = '';
@@ -429,9 +430,14 @@
     loadingRoom = false;
     queuedRoomEvents.sort((a,b) => Number(a.id)-Number(b.id)).forEach(ev => { if (Number(ev.id || 0) > fetchedMax) applyRemoteEvent(ev); });
     queuedRoomEvents = [];
-    await roomChannel.track({ id: clientId, name: (collabName.value.trim() || 'Guest').slice(0,24), color: '#4da6ff', x: -1, y: -1 });
+    const presenceResult = await roomChannel.track({ id: clientId, name: (collabName.value.trim() || 'Guest').slice(0,24), color: '#4da6ff', x: -1, y: -1 });
     collabSetup.hidden = true; collabActive.hidden = false; roomCodeDisplay.textContent = roomCode;
-    setCollabStatus('Connected and syncing'); renderPresence(); redraw();
+    if (presenceResult !== 'ok') {
+      setCollabStatus('Presence registration failed: ' + String(presenceResult));
+    } else {
+      setCollabStatus('Channel connected; presence registered');
+    }
+    renderPresence(); redraw();
   }
   async function leaveCollabRoom() {
     if (roomChannel) await supabaseClient.removeChannel(roomChannel);
@@ -582,8 +588,9 @@
     if (!selectedText || !strokes.includes(selectedText)) return;
     selectedText.text = textContent.value;
     selectedText.fontFamily = textFont.value;
-        selectedText.color = textColor.value;
+    selectedText.color = textColor.value;
     selectedText.fontSize = Number(textSize.value);
+        selectedText.fontSize = Number(textSize.value);
     textSizeValue.textContent = `${textSize.value} px`;
     redraw();
     if (selectedText.id && roomCode) { clearTimeout(textSyncTimer); const changed = selectedText; textSyncTimer = setTimeout(() => publishCollabEvent('update_action', { action: safeAction(changed) }), 220); }
@@ -777,15 +784,19 @@
       maxWidth: Math.min(520, window.innerWidth - 48),
       fontSize: 28, fontFamily: 'Avenir Next, Segoe UI, Arial, sans-serif', color: '#f7f7f2'
     };
-        strokes.push(pastedAction);
+    strokes.push(pastedAction);
     publishCollabEvent('add_action', { action: safeAction(pastedAction) });
     hint.classList.add('gone');
-    redraw();
+        redraw();
     announcePaste('Text pasted onto Board ' + (boardIndex + 1));
     return true;
   }
 
   function handlePasteEvent(event) {
+    // Let browser-native paste work in form controls. In particular, room codes
+    // pasted into the Join room field must never be intercepted as board text.
+    const target = event.target;
+    if (target && (target.closest('input, textarea, select, [contenteditable="true"]'))) return;
     const clipboard = event.clipboardData;
     if (!clipboard) return;
     const items = Array.from(clipboard.items || []);
