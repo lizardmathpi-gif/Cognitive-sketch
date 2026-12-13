@@ -646,7 +646,13 @@ function hitImageHandle(x, y) {
         ctx.save();
         ctx.globalCompositeOperation = 'source-over';
         ctx.shadowBlur = 0;
-        ctx.drawImage(action.image, action.x, action.y, action.width, action.height);
+        ctx.drawImage(
+  action.image,
+  action.x * dpr,
+  action.y * dpr,
+  action.width * dpr,
+  action.height * dpr
+);
         if (action === selectedImage && selectMode) {
   ctx.strokeStyle = '#4da6ff';
   ctx.lineWidth = 2 * dpr;
