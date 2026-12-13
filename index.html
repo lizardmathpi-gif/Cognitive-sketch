@@ -1085,13 +1085,37 @@ publishCollabEvent('add_action', { action: safeAction(action) }, boards.indexOf(
     redraw();
   }
 
-  textToolBtn.addEventListener('click', () => {
-    textMode = !textMode;
-    textPanel.classList.toggle('open', textMode);
-    textToolBtn.setAttribute('aria-pressed', String(textMode));
-    selectedText = null; syncTextControls(); redraw();
-    if (textMode) textContent.focus();
-  });
+  selectToolBtn.addEventListener('click', () => {
+  selectMode = !selectMode;
+  textMode = false;
+
+  textPanel.classList.remove('open');
+  selectToolBtn.setAttribute('aria-pressed', String(selectMode));
+  textToolBtn.setAttribute('aria-pressed', 'false');
+
+  selectedText = null;
+  syncTextControls();
+
+  if (!selectMode) selectedImage = null;
+
+  redraw();
+});
+
+textToolBtn.addEventListener('click', () => {
+  textMode = !textMode;
+  selectMode = false;
+  selectedImage = null;
+
+  textPanel.classList.toggle('open', textMode);
+  textToolBtn.setAttribute('aria-pressed', String(textMode));
+  selectToolBtn.setAttribute('aria-pressed', 'false');
+
+  selectedText = null;
+  syncTextControls();
+  redraw();
+
+  if (textMode) textContent.focus();
+});
   addTextBtn.addEventListener('click', () => {
     const value = textContent.value.trim();
     if (!value) { textContent.focus(); return; }
