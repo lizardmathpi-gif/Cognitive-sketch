@@ -627,6 +627,35 @@ function hitImage(x, y) {
         ctx.globalCompositeOperation = 'source-over';
         ctx.shadowBlur = 0;
         ctx.drawImage(action.image, action.x, action.y, action.width, action.height);
+        if (action === selectedImage && selectMode) {
+  ctx.strokeStyle = '#4da6ff';
+  ctx.lineWidth = 2 * dpr;
+  ctx.setLineDash([6 * dpr, 4 * dpr]);
+  ctx.strokeRect(
+    action.x * dpr,
+    action.y * dpr,
+    action.width * dpr,
+    action.height * dpr
+  );
+  ctx.setLineDash([]);
+
+  const handles = [
+    [action.x, action.y],
+    [action.x + action.width, action.y],
+    [action.x, action.y + action.height],
+    [action.x + action.width, action.y + action.height]
+  ];
+
+  handles.forEach(([x, y]) => {
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#2684ff';
+    ctx.lineWidth = 2 * dpr;
+    ctx.beginPath();
+    ctx.arc(x * dpr, y * dpr, 6 * dpr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  });
+}
         ctx.restore();
       }
       return;
