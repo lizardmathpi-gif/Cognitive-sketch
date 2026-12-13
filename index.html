@@ -596,7 +596,9 @@ function hitImage(x, y) {
     }
   }
   return null;
-  function hitImageHandle(x, y) {
+}
+
+function hitImageHandle(x, y) {
   if (!selectedImage) return null;
 
   const image = selectedImage;
@@ -614,7 +616,6 @@ function hitImage(x, y) {
   }
 
   return null;
-}
 }
   function syncTextControls() {
     const active = selectedText && strokes.includes(selectedText);
